@@ -1,0 +1,6 @@
+{
+  "sources": ["src"],
+  "list": ["lune", "run", "tests/run.luau", "list", "{out}", "{share}"],
+  "run": ["lune", "run", "tests/run.luau", "run", "{out}", "{spec}"],
+  "mutant": ["lune", "run", "tests/run.luau", "mutant", "{out}", "{spec}", "{module}", "{file}"]
+}

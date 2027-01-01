@@ -9,6 +9,7 @@ export type Job = { module: string, mutant: Mutants.Mutant, source: string, spec
 
 local SPECS_A_MUTANT_S = 12
 local SHOWN_TEXT_LENGTH = 70
+local SHOWN_SPECS = 5
 
 local Plan = {}
 
@@ -102,7 +103,47 @@ local function shown(text: string): string
 	return if line ~= text or #line > SHOWN_TEXT_LENGTH then string.sub(line, 1, SHOWN_TEXT_LENGTH) .. " …" else line
 end
 
-function Plan.report(jobs: { Job }): string
+local function foldersShared(path: string, other: string): number
+	local folders = {}
+	for folder in string.gmatch(path, "([^/]+)/") do
+		folders[folder] = true
+	end
+	local count = 0
+	for folder in string.gmatch(other, "([^/]+)/") do
+		count += if folders[folder] then 1 else 0
+	end
+	return count
+end
+
+function Plan.nearestFirst(specs: { string }, module: string): { string }
+	local sorted = table.clone(specs)
+	table.sort(sorted, function(a, b)
+		local aShared, bShared = foldersShared(module, a), foldersShared(module, b)
+		return if aShared == bShared then a < b else aShared > bShared
+	end)
+	return sorted
+end
+
+function Plan.slowSpecsByModule(slowSpecs: { string }, modulesBySpec: { [string]: { string } }): { [string]: { string } }
+	local byModule: { [string]: { string } } = {}
+	for _, spec in slowSpecs do
+		for _, module in modulesBySpec[spec] do
+			local specs = byModule[module] or {}
+			table.insert(specs, spec)
+			byModule[module] = specs
+		end
+	end
+	return byModule
+end
+
+local function leftOutWarning(module: string, slowSpecs: { string }): string
+	local nearest = Plan.nearestFirst(slowSpecs, module)
+	local names = table.concat(nearest, ", ", 1, math.min(#nearest, SHOWN_SPECS))
+	local more = if #nearest > SHOWN_SPECS then ", …" else ""
+	return `{module}: {#nearest} slow specs that load it were left out and may catch what survived or is not covered (--all-tests takes them in): {names}{more}`
+end
+
+function Plan.report(jobs: { Job }, slowSpecsByModule: { [string]: { string } }): string
 	local out = {}
 	local counts: { [string]: { [Outcome]: number } } = {}
 	local modules = {}
@@ -124,6 +165,7 @@ function Plan.report(jobs: { Job }): string
 		end
 	end
 	table.insert(out, "\n  score  killed  timed out  survived  not covered")
+	local warnings = {}
 	for _, module in modules do
 		local c = counts[module]
 		local caught = c.killed + c["timed out"]
@@ -132,7 +174,11 @@ function Plan.report(jobs: { Job }): string
 			out,
 			string.format("%6.1f%% %7d %10d %9d %12d  %s", caught / all * 100, c.killed, c["timed out"], c.survived, c["not covered"], module)
 		)
+		if caught < all and slowSpecsByModule[module] then
+			table.insert(warnings, "\n" .. leftOutWarning(module, slowSpecsByModule[module]))
+		end
 	end
+	table.move(warnings, 1, #warnings, #out + 1, out)
 	return table.concat(out, "\n")
 end
 

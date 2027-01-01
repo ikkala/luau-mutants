@@ -51,12 +51,42 @@ test("a sample is spread over all, and is all where there are no more", function
 	eq(Plan.sample({ 1, 2 }, math.huge), { 1, 2 })
 end)
 
-test("the report lists the survivors and counts each module's", function()
-	local function job(outcome, line)
-		local mutant = { at = 1, length = 1, line = line, original = "+", replacement = "-", statementLine = line }
-		return { module = "src/A.luau", mutant = mutant, source = "", specs = {}, outcome = outcome }
+local function job(outcome, line)
+	local mutant = { at = 1, length = 1, line = line, original = "+", replacement = "-", statementLine = line }
+	return { module = "src/A.luau", mutant = mutant, source = "", specs = {}, outcome = outcome }
+end
+
+test("slow specs are told by the modules they load", function()
+	local modulesBySpec = { ["tests/A.spec.luau"] = { "src/A.luau", "src/B.luau" }, ["tests/B.spec.luau"] = { "src/B.luau" }, ["tests/C.spec.luau"] = { "src/C.luau" } }
+	eq(Plan.slowSpecsByModule({ "tests/A.spec.luau", "tests/B.spec.luau" }, modulesBySpec), {
+		["src/A.luau"] = { "tests/A.spec.luau" },
+		["src/B.luau"] = { "tests/A.spec.luau", "tests/B.spec.luau" },
+	})
+end)
+
+test("the specs in the folders of a module come first", function()
+	eq(Plan.nearestFirst({ "tests/A.spec.luau", "tests/Map/Z.spec.luau", "tests/Map/Tile/Z.spec.luau", "tests/Map/Tile/B.spec.luau" }, "src/Map/Tile/M.luau"), {
+		"tests/Map/Tile/B.spec.luau", "tests/Map/Tile/Z.spec.luau", "tests/Map/Z.spec.luau", "tests/A.spec.luau",
+	})
+end)
+
+test("the report warns of the slow specs left out where a mutant was not caught, naming a few", function()
+	local few = { ["src/A.luau"] = { "tests/S1.spec.luau", "tests/S2.spec.luau" } }
+	local many = { ["src/A.luau"] = { "tests/S1.spec.luau", "tests/S2.spec.luau", "tests/S3.spec.luau", "tests/S4.spec.luau", "tests/S5.spec.luau", "tests/S6.spec.luau" } }
+	for _, outcome in { "survived", "not covered" } do
+		local report = Plan.report({ job("killed", 1), job(outcome, 2) }, few)
+		ok(string.find(report, "src/A.luau: 2 slow specs", 1, true), report)
+		ok(string.match(report, "tests/S1%.spec%.luau, tests/S2%.spec%.luau$"), report)
 	end
-	local report = Plan.report({ job("killed", 1), job("survived", 2), job("not covered", 3), job("not covered", 3) })
+	local cut = Plan.report({ job("survived", 1) }, many)
+	ok(string.match(cut, "src/A%.luau: 6 slow specs.*tests/S5%.spec%.luau, …$"), cut)
+	for _, report in { Plan.report({ job("killed", 1), job("timed out", 2) }, few), Plan.report({ job("survived", 1) }, {}) } do
+		ok(not string.find(report, "slow specs", 1, true), report)
+	end
+end)
+
+test("the report lists the survivors and counts each module's", function()
+	local report = Plan.report({ job("killed", 1), job("survived", 2), job("not covered", 3), job("not covered", 3) }, {})
 	ok(string.find(report, "survived     src/A.luau:2  +  → -", 1, true), report)
 	eq(select(2, string.gsub(report, "not covered  src/A.luau:3", "")), 1)
 	ok(string.find(report, "  25.0%       1          0         1            2  src/A.luau", 1, true), report)

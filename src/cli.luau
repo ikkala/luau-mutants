@@ -174,8 +174,8 @@ local function runCommand(command: { string }, values: { [string]: string }, lim
 	return if fs.isFile(out) then serde.decode("json", fs.readFile(out)) else nil, timedOut
 end
 
-local function specsLoading(targets: Plan.Targets): { string }
-	local shares, specs = {}, {}
+local function specsLoading(targets: Plan.Targets): ({ string }, { [string]: { string } })
+	local shares, specs, modulesBySpec = {}, {}, {}
 	for i = 1, JOBS do
 		table.insert(shares, `{i}/{JOBS}`)
 	end
@@ -185,6 +185,7 @@ local function specsLoading(targets: Plan.Targets): { string }
 			error(`"list" told no modulesBySpec of {share}`, 0)
 		end
 		for spec, modules in found.modulesBySpec do
+			modulesBySpec[spec] = modules
 			for _, module in modules do
 				if targets[module] then
 					table.insert(specs, spec)
@@ -194,12 +195,12 @@ local function specsLoading(targets: Plan.Targets): { string }
 		end
 	end)
 	table.sort(specs)
-	return specs
+	return specs, modulesBySpec
 end
 
-local function unmutated(specs: { string }, targets: Plan.Targets): { Plan.SpecRun }
+local function unmutated(specs: { string }, targets: Plan.Targets): ({ Plan.SpecRun }, { string })
 	local runs: { Plan.SpecRun }, failures = {}, {}
-	local slow = 0
+	local slowSpecs = {}
 	local ownNames = {}
 	for module in targets do
 		ownNames[Plan.nameOf(module)] = true
@@ -209,7 +210,7 @@ local function unmutated(specs: { string }, targets: Plan.Targets): { Plan.SpecR
 		local limitS = if allTests or ownNames[Plan.nameOf(spec)] then nil else SLOW_SPEC_S
 		local found, timedOut = runCommand(config.run, { spec = spec, out = `{TMP}/unmutated-{slot}.json` }, limitS)
 		if timedOut then
-			slow += 1
+			table.insert(slowSpecs, spec)
 		elseif not found or not found.failed or #found.failed > 0 then
 			table.insert(failures, if found and found.failed then found.failed[1] else spec)
 		else
@@ -219,13 +220,13 @@ local function unmutated(specs: { string }, targets: Plan.Targets): { Plan.SpecR
 	if #failures > 0 then
 		error("These specs fail without a mutant too:\n" .. table.concat(failures, "\n"), 0)
 	end
-	if slow > 0 then
-		print(`{slow} slow specs are left out (--all-tests takes them in)`)
+	if #slowSpecs > 0 then
+		print(`{#slowSpecs} slow specs are left out (--all-tests takes them in)`)
 	end
-	return runs
+	return runs, slowSpecs
 end
 
-local function jobsOf(targets: Plan.Targets, runs: { Plan.SpecRun }): { Plan.Job }
+local function jobsOf(targets: Plan.Targets, runs: { Plan.SpecRun }, slowSpecsByModule: { [string]: { string } }): { Plan.Job }
 	local jobs: { Plan.Job } = {}
 	for module, lines in targets do
 		local loaded = false
@@ -233,7 +234,7 @@ local function jobsOf(targets: Plan.Targets, runs: { Plan.SpecRun }): { Plan.Job
 			loaded = loaded or run.hits[module] ~= nil
 		end
 		if not loaded then
-			print(`no spec runs {module}`)
+			print(if slowSpecsByModule[module] then `only slow specs, all left out, load {module}: try --all-tests` else `no spec runs {module}`)
 			continue
 		end
 		local source = fs.readFile(module)
@@ -285,8 +286,10 @@ local function main()
 		end
 	end
 	local started = os.clock()
-	local runs = unmutated(specsLoading(targets), targets)
-	local jobs = jobsOf(targets, runs)
+	local specs, modulesBySpec = specsLoading(targets)
+	local runs, slowSpecs = unmutated(specs, targets)
+	local slowSpecsByModule = Plan.slowSpecsByModule(slowSpecs, modulesBySpec)
+	local jobs = jobsOf(targets, runs, slowSpecsByModule)
 	local secondsAtMost = 0
 	for _, job in jobs do
 		for _, spec in job.specs do
@@ -310,7 +313,7 @@ local function main()
 			stdio.ewrite(`{done}/{#jobs}\n`)
 		end
 	end)
-	print(Plan.report(jobs))
+	print(Plan.report(jobs, slowSpecsByModule))
 end
 
 local finished, failure = pcall(main)

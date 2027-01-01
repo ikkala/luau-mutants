@@ -1,6 +1,7 @@
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local serde = require("@lune/serde")
+local task = require("@lune/task")
 
 local Check = require("./check")
 
@@ -8,6 +9,16 @@ local test, eq, ok = Check.test, Check.eq, Check.ok
 
 local function mutate(...: string)
 	return process.exec("lune", { "run", "../src/cli.luau", ... }, { cwd = "example" })
+end
+
+local function endsSoon(pid: string): boolean
+	for _ = 1, 50 do
+		if not process.exec("sh", { "-c", `kill -0 {pid}` }).ok then
+			return true
+		end
+		task.wait(0.1)
+	end
+	return false
 end
 
 test("the example's weak test lets mutants through, its good one and a hung loop none", function()
@@ -59,6 +70,29 @@ test("a module's slow specs left out are told, and --all-tests takes them in", f
 	ok(string.find(quick, "only slow specs, all left out, load src/B.luau", 1, true), quick)
 	ok(not string.find(all, "slow specs", 1, true), all)
 	ok(string.find(all, "src/B.luau:1", 1, true), all)
+end)
+
+test("a runner that hangs is asked to end before it is killed, so that it can end what it started", function()
+	local folder = string.match(process.exec("mktemp", { "-d" }).stdout, "%S+") :: string
+	fs.writeDir(folder .. "/src")
+	fs.writeFile(folder .. "/src/A.luau", "return 1 + 2\n")
+	fs.writeFile(folder .. "/list.json", '{"modulesBySpec": {"tests/A.spec.luau": ["src/A.luau"]}}')
+	fs.writeFile(folder .. "/run.json", '{"failed": [], "hits": {"src/A.luau": {"1": 1}}}')
+	local hang = 'sleep 600 & started=$!; echo $started >>started; trap "kill $started; exit" TERM; wait'
+	fs.writeFile(folder .. "/luau-mutants.json", serde.encode("json", {
+		sources = { "src" },
+		list = { "cp", "list.json", "{out}" },
+		run = { "cp", "run.json", "{out}" },
+		mutant = { "sh", "-c", hang },
+	}))
+	local cli = string.match(process.exec("realpath", { "src/cli.luau" }).stdout, "%S+") :: string
+	local report = process.exec("lune", { "run", cli, "--sample", "1", "src" }, { cwd = folder }).stdout
+	local started = fs.readFile(folder .. "/started")
+	fs.removeDir(folder)
+	ok(string.match(report, "100%.0%% +0 +1 +0 +0  src/A%.luau"), report)
+	for pid in string.gmatch(started, "%d+") do
+		ok(endsSoon(pid), `{pid} still runs`)
+	end
 end)
 
 test("what is no module of the sources is refused", function()

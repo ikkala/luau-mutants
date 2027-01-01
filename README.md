@@ -52,6 +52,7 @@ Each command writes JSON to the file `{out}`. Paths are from the project's root.
 | `run` | runs the spec and counts the lines it runs | `{"failed": ["<test>"], "hits": {"<module>": {"<line>": <count>}}}` |
 | `mutant` | runs the spec with the text of `{file}` in place of `{module}`'s, and may stop at the first failure | `{"failed": ["<test>"]}` |
 
+A runner that takes too long gets a SIGTERM, on which it must end the processes it has started, and is killed soon after.
 A runner that ends without writing the file has failed: the mutant broke it. Lines are counted for the statements that
 begin one. `src/instrument.luau` puts such counters into a source, and `example/tests/run.luau` is a whole runner that
 uses it.

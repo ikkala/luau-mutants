@@ -10,6 +10,7 @@ local Plan = require("./plan")
 
 local STARTING_S = 3
 local TIMES_SLOWER_IS_HUNG = 4
+local TIME_TO_END_S = 2
 local SLOW_SPEC_S = 5
 local USAGE = [[
 usage: lune run cli.luau [--config file] [--all-tests] [--sample n] <Module.luau | folder | Module.luau:from-to>...
@@ -153,12 +154,15 @@ local function runCommand(command: { string }, values: { [string]: string }, lim
 		local filled = string.gsub(word, "{(%w+)}", values)
 		table.insert(words, filled)
 	end
-	local child = process.create(table.remove(words, 1) :: string, words)
+	local child = process.create("sh", { "-c", 'echo $$; exec "$@"', "sh", table.unpack(words) })
+	local pid = string.match(child.stdout:read() or "", "^%d+") or error("sh told no process id", 0)
 	local timedOut = false
 	local watch = if limitS
 		then task.delay(limitS, function()
 			timedOut = true
-			child:kill()
+			process.exec("sh", { "-c", `kill -TERM {pid}` })
+			task.wait(TIME_TO_END_S)
+			pcall(child.kill, child)
 		end)
 		else nil
 	task.spawn(function()

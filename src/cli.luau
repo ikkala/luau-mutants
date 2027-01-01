@@ -12,8 +12,8 @@ local STARTING_S = 3
 local TIMES_SLOWER_IS_HUNG = 4
 local SLOW_SPEC_S = 5
 local USAGE = [[
-usage: lune run cli.luau [--config file] [--all-tests] <Module.luau | folder | Module.luau:from-to>...
-       lune run cli.luau [--config file] [--all-tests] --changed-since <git ref>]]
+usage: lune run cli.luau [--config file] [--all-tests] [--sample n] <Module.luau | folder | Module.luau:from-to>...
+       lune run cli.luau [--config file] [--all-tests] [--sample n] --changed-since <git ref>]]
 
 type Config = { sources: { string }, list: { string }, run: { string }, mutant: { string } }
 type Found = { failed: { string }?, hits: Plan.Hits?, modulesBySpec: { [string]: { string } }? }
@@ -35,6 +35,8 @@ end
 
 local allTests = takeOption("--all-tests", false) ~= nil
 local configFile = takeOption("--config", true) or "luau-mutants.json"
+local sampleText = takeOption("--sample", true)
+local sampleCount = if sampleText then tonumber(sampleText) or stop(USAGE) else math.huge
 local changedSince = takeOption("--changed-since", true)
 
 local function readConfig(): Config
@@ -235,11 +237,11 @@ local function jobsOf(targets: Plan.Targets, runs: { Plan.SpecRun }): { Plan.Job
 			continue
 		end
 		local source = fs.readFile(module)
-		for _, mutant in Mutants.of(source, if lines == "whole" then nil else lines :: { Plan.Range }) do
-			local text = Mutants.apply(source, mutant)
-			if pcall(luau.compile, text) then
+		local mutants = Mutants.of(source, if lines == "whole" then nil else lines :: { Plan.Range })
+		for _, mutant in Plan.sample(mutants, sampleCount) do
+			if pcall(luau.compile, Mutants.apply(source, mutant)) then
 				local specs = Plan.covering(runs, module, mutant.statementLine, allTests)
-				table.insert(jobs, { module = module, mutant = mutant, text = text, specs = specs, outcome = "not covered" })
+				table.insert(jobs, { module = module, mutant = mutant, source = source, specs = specs, outcome = "not covered" })
 			end
 		end
 	end
@@ -251,7 +253,7 @@ end
 
 local function judge(job: Plan.Job, slot: number)
 	local file = `{TMP}/mutant-{slot}.luau`
-	fs.writeFile(file, job.text)
+	fs.writeFile(file, Mutants.apply(job.source, job.mutant))
 	for _, spec in job.specs do
 		local limitS = STARTING_S + TIMES_SLOWER_IS_HUNG * spec.seconds
 		local values = { module = job.module, file = file, spec = spec.path, out = `{TMP}/mutant-{slot}.json` }

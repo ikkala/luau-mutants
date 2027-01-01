@@ -5,7 +5,7 @@ export type Targets = { [string]: { Range } | "whole" }
 export type Hits = { [string]: { [string]: number } }
 export type SpecRun = { path: string, seconds: number, hits: Hits }
 export type Outcome = "killed" | "timed out" | "survived" | "not covered"
-export type Job = { module: string, mutant: Mutants.Mutant, text: string, specs: { SpecRun }, outcome: Outcome }
+export type Job = { module: string, mutant: Mutants.Mutant, source: string, specs: { SpecRun }, outcome: Outcome }
 
 local SPECS_A_MUTANT_S = 12
 local SHOWN_TEXT_LENGTH = 70
@@ -51,6 +51,17 @@ function Plan.changedPlaces(diff: string): { string }
 		end
 	end
 	return places
+end
+
+function Plan.sample<T>(items: { T }, count: number): { T }
+	if #items <= count then
+		return items
+	end
+	local taken = {}
+	for k = 1, count do
+		table.insert(taken, items[math.floor((k - 0.5) * #items / count) + 1])
+	end
+	return taken
 end
 
 function Plan.nameOf(path: string): string

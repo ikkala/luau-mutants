@@ -45,10 +45,16 @@ test("specs over a mutant's time are left out unless all are asked for, the firs
 	eq(#Plan.covering(runs, "src/A.luau", 4, true), 2)
 end)
 
+test("a sample is spread over all, and is all where there are no more", function()
+	eq(Plan.sample({ 1, 2, 3, 4, 5, 6, 7, 8, 9 }, 3), { 2, 5, 8 })
+	eq(Plan.sample({ 1, 2 }, 3), { 1, 2 })
+	eq(Plan.sample({ 1, 2 }, math.huge), { 1, 2 })
+end)
+
 test("the report lists the survivors and counts each module's", function()
 	local function job(outcome, line)
 		local mutant = { at = 1, length = 1, line = line, original = "+", replacement = "-", statementLine = line }
-		return { module = "src/A.luau", mutant = mutant, text = "", specs = {}, outcome = outcome }
+		return { module = "src/A.luau", mutant = mutant, source = "", specs = {}, outcome = outcome }
 	end
 	local report = Plan.report({ job("killed", 1), job("survived", 2), job("not covered", 3), job("not covered", 3) })
 	ok(string.find(report, "survived     src/A.luau:2  +  → -", 1, true), report)

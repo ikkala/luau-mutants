@@ -21,6 +21,8 @@ lune run luau-mutants/src/cli.luau --changed-since origin/main
 
 - `--all-tests` gives each mutant every spec that runs its line: by default the slow specs (`SLOW_SPEC_S`) and those that
   do not fit in a mutant's time (`SPECS_A_MUTANT_S`) are left out.
+- `--sample <n>` takes at most so many mutants of each module, spread over it, and the same ones every time: how well a
+  whole program is tested, where all its mutants would take days.
 - `--config <file>` names another settings file than `luau-mutants.json`.
 - `MUTANTS_JOBS` in the environment sets how many run side by side, by default one for each processor.
 

@@ -24,6 +24,11 @@ test("only the asked lines are mutated", function()
 	ok(string.find(result.stdout, "src/Price.luau:9", 1, true), result.stdout)
 end)
 
+test("a sample takes so many of each module", function()
+	local result = mutate("--sample", "2", "src")
+	ok(string.find(result.stdout, "plan: 4 mutants", 1, true), result.stdout)
+end)
+
 test("what is no module of the sources is refused", function()
 	eq(mutate("tests/run.luau").code, 2)
 	eq(mutate("src/Missing.luau").code, 2)
